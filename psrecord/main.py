@@ -196,28 +196,18 @@ def monitor(
 
     if logfile:
         if log_format == "plain":
-            if use_timestamp:
-                f.write(
-                    "# {:19s} {:6s} {:12s} {:12s} {:12s} {:12s}".format(
-                        "Timestamp".center(19),
-                        "NProc".center(6),
-                        "CPU (%)".center(12),
-                        "Real (MB)".center(12),
-                        "Virtual (MB)".center(12),
-                        "Swap (MB)".center(12),
-                    )
+            time_label, time_width = ("Timestamp", 19) if use_timestamp else ("Elapsed time", 12)
+            f.write(
+                "# {:{}} {:6s} {:12s} {:12s} {:12s} {:12s}".format(
+                    time_label.center(time_width),
+                    time_width,
+                    "NProc".center(6),
+                    "CPU (%)".center(12),
+                    "Real (MB)".center(12),
+                    "Virtual (MB)".center(12),
+                    "Swap (MB)".center(12),
                 )
-            else:
-                f.write(
-                    "# {:12s} {:6s} {:12s} {:12s} {:12s} {:12s}".format(
-                        "Elapsed time".center(12),
-                        "NProc".center(6),
-                        "CPU (%)".center(12),
-                        "Real (MB)".center(12),
-                        "Virtual (MB)".center(12),
-                        "Swap (MB)".center(12),
-                    ),
-                )
+            )
             if include_io:
                 f.write(
                     " {:12s} {:12s} {:12s} {:12s}".format(
@@ -234,10 +224,8 @@ def monitor(
                 f.write(" {:12s}".format("MMap_RSS (MB)".center(12)))
                 f.write(" {:12s}".format("Sys_Cache (GB)".center(12)))
         elif log_format == "csv":
-            if use_timestamp:
-                f.write("timestamp,nproc,cpu,mem_real,mem_virtual,mem_swap")
-            else:
-                f.write("elapsed_time,nproc,cpu,mem_real,mem_virtual,mem_swap")
+            time_col = "timestamp" if use_timestamp else "elapsed_time"
+            f.write(f"{time_col},nproc,cpu,mem_real,mem_virtual,mem_swap")
             if include_io:
                 f.write(",read_count,write_count,read_mb,write_mb")
             if include_dir:
@@ -273,8 +261,7 @@ def monitor(
                 current_time = time.time()
                 elapsed_time = current_time - start_time
                 if use_timestamp:
-                    # time_stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-4]
-                    time_stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
+                    time_stamp = datetime.fromtimestamp(current_time, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
                 try:
                     pr_status = pr.status()
@@ -378,9 +365,9 @@ def monitor(
             if logfile:
                 if log_format == "plain":
                     f.write(
-                        f'{time_str} {n_proc:6d} {current_cpu:12.3f}'
-                        f' {current_mem_real:12.3f} {current_mem_virtual:12.3f}'
-                        f' {current_mem_swap:12.3f}'
+                        f"{time_str} {n_proc:6d} {current_cpu:12.3f}"
+                        f" {current_mem_real:12.3f} {current_mem_virtual:12.3f}"
+                        f" {current_mem_swap:12.3f}"
                     )
                     if include_io:
                         f.write(
