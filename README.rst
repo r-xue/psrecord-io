@@ -6,21 +6,6 @@
     Python API, and maintains the BSD-2-Clause license of the original
     project (see ``LICENSE``).
 
-What's different in ``psrecord-io``
-===================================
-
-Relative to upstream ``psrecord`` v1.4, this fork adds:
-
-- Performance improvements via `psutil.Process.oneshot()
-  <https://psutil.readthedocs.io/en/latest/#psutil.Process.oneshot>`__
-- Process swap usage, MMap RSS / OS PageCache (``--include-cache``),
-  and multi-directory disk usage (``--include-dir``)
-- ``NProc`` in plain-text logs and UTC timestamps (``--use-timestamp``)
-- Structured ``--log-format jsonl`` output with run metadata and
-  ``psrecord convert`` for post-run conversion to CSV, plain text, or plots
-- CalVer release tags (``vYYYY.MM.MICRO``) after ``v1.5.0`` to avoid
-  version collisions with upstream ``psrecord``
-
 About
 =====
 
@@ -31,6 +16,21 @@ and is therefore experimental.
 
 The code is released under a Simplified BSD License, which is given in
 the ``LICENSE`` file.
+
+Fork Differences
+================
+
+Relative to upstream ``psrecord`` v1.4, ``psrecord-io`` adds:
+
+- Performance improvements via `psutil.Process.oneshot()
+  <https://psutil.readthedocs.io/en/latest/#psutil.Process.oneshot>`__
+- Process swap usage, MMap RSS / OS PageCache (``--include-cache``),
+  and multi-directory disk usage (``--include-dir``)
+- ``NProc`` in plain-text logs and UTC timestamps (``--use-timestamp``)
+- Structured ``--log-format jsonl`` output with run metadata and
+  ``psrecord convert`` for post-run conversion to CSV, plain text, or plots
+- CalVer release tags (``vYYYY.MM.MICRO``) after ``v1.5.0`` to avoid
+  version collisions with upstream ``psrecord``
 
 Requirements
 ============
@@ -51,11 +51,8 @@ To install with the optional plotting dependencies, do::
 
     pip install psrecord-io[plot]
 
-.. warning::
-
-    Both ``psrecord`` and ``psrecord-io`` provide the ``psrecord``
-    package and CLI command. Do not install both in the same Python
-    environment.
+Both ``psrecord`` and ``psrecord-io`` provide the ``psrecord`` package
+and CLI command, so do not install both in the same Python environment.
 
 Usage
 =====
@@ -132,7 +129,9 @@ or include I/O, cache, and one or more watched directories:
 
 ::
 
-    psrecord 1330 --log run.jsonl --log-format jsonl --include-children --include-io --include-cache --include-dir /tmp/a --include-dir /tmp/b
+    psrecord 1330 --log run.jsonl --log-format jsonl \
+        --include-children --include-io --include-cache \
+        --include-dir /tmp/a --include-dir /tmp/b
 
 Converting JSONL logs
 ---------------------
