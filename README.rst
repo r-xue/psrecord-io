@@ -1,19 +1,25 @@
-|Coverage Status|
-
-
 .. note::
 
-    This is a forked version of `psrecord
-    <https://github.com/astrofrog/psrecord>`__. It introduces
-    optional I/O statistics recording (including directory size,
-    process swap usage, MMap RSS, and OS PageCache) and enhances
-    performance by utilizing the `psutil
-    <https://github.com/giampaolo/psutil/>`__ `oneshot
-    <https://psutil.readthedocs.io/en/latest/#psutil.Process.oneshot>`_
-    context manager.
+    ``psrecord-io`` is a fork of `astrofrog/psrecord
+    <https://github.com/astrofrog/psrecord>`__, originally created by
+    Thomas P. Robitaille. It provides the same ``psrecord`` CLI and
+    Python API, and maintains the BSD-2-Clause license of the original
+    project (see ``LICENSE``).
 
-    This project maintains the BSD-2-Clause license of the original
-    project. See ``LICENSE`` for details.
+What's different in ``psrecord-io``
+===================================
+
+Relative to upstream ``psrecord`` v1.4, this fork adds:
+
+- Performance improvements via `psutil.Process.oneshot()
+  <https://psutil.readthedocs.io/en/latest/#psutil.Process.oneshot>`__
+- Process swap usage, MMap RSS / OS PageCache (``--include-cache``),
+  and multi-directory disk usage (``--include-dir``)
+- ``NProc`` in plain-text logs and UTC timestamps (``--use-timestamp``)
+- Structured ``--log-format jsonl`` output with run metadata and
+  ``psrecord convert`` for post-run conversion to CSV, plain text, or plots
+- CalVer release tags (``vYYYY.MM.MICRO``) after ``v1.5.0`` to avoid
+  version collisions with upstream ``psrecord``
 
 About
 =====
@@ -39,11 +45,17 @@ Installation
 
 To install, simply do::
 
-    pip install psrecord
+    pip install psrecord-io
 
 To install with the optional plotting dependencies, do::
 
-    pip install psrecord[plot]
+    pip install psrecord-io[plot]
+
+.. warning::
+
+    Both ``psrecord`` and ``psrecord-io`` provide the ``psrecord``
+    package and CLI command. Do not install both in the same Python
+    environment.
 
 Usage
 =====
@@ -111,6 +123,28 @@ To include sub-processes in the CPU and memory stats, use:
 
     psrecord 1330 --log activity.txt --include-children
 
+Log formats, timestamps, and extra metrics
+------------------------------------------
+
+Select the output format with ``--log-format`` (``plain``, ``csv``, or
+``jsonl``), enable UTC ISO-8601 timestamps with ``--use-timestamp``,
+or include I/O, cache, and one or more watched directories:
+
+::
+
+    psrecord 1330 --log run.jsonl --log-format jsonl --include-children --include-io --include-cache --include-dir /tmp/a --include-dir /tmp/b
+
+Converting JSONL logs
+---------------------
+
+Convert a ``jsonl`` recording to ``csv``, ``plain``, or a PNG plot:
+
+::
+
+    psrecord convert run.jsonl -f csv -o run.csv
+    psrecord convert run.jsonl -f plain --use-timestamp
+    psrecord convert run.jsonl --plot run.png
+
 Running tests
 =============
 
@@ -125,8 +159,7 @@ You can then run the tests with::
 Reporting issues
 ================
 
-Please report any issues in the `issue
-tracker <https://github.com/astrofrog/psrecord/issues>`__.
-
-.. |Coverage Status| image:: https://codecov.io/gh/astrofrog/psrecord/branch/master/graph/badge.svg
-   :target: https://codecov.io/gh/astrofrog/psrecord
+Please report issues for ``psrecord-io`` in the `psrecord-io issue
+tracker <https://github.com/r-xue/psrecord-io/issues>`__. For the
+original upstream project, see `astrofrog/psrecord
+<https://github.com/astrofrog/psrecord>`__.

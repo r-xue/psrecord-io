@@ -25,12 +25,20 @@
 
 
 import argparse
+import json
+import os
+import socket
 import sys
 import time
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
 import psutil
+
+from ._version import __version__
+from .convert import convert_main
+from .output import BYTES_PER_GIB, BYTES_PER_MIB, format_header, format_row, save_plot
 
 children = []
 
@@ -73,6 +81,10 @@ def get_unique_path_mmap_rss(proc):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "convert":
+        convert_main(sys.argv[2:])
+        return
+
     parser = argparse.ArgumentParser(description="Record CPU and memory usage for a process")
 
     parser.add_argument("process_id_or_command", type=str, help="the process id or command.")
@@ -88,7 +100,7 @@ def main():
         "--log-format",
         type=str,
         default="plain",
-        help='the format of the log file, can be one of "plain" or "csv"',
+        help='the format of the log file, can be one of "plain", "csv", or "jsonl"',
     )
 
     parser.add_argument("--plot", type=str, help="output the statistics to a plot.")
@@ -127,9 +139,11 @@ def main():
 
     parser.add_argument(
         "--include-dir",
+        action="append",
+        dest="include_dir",
         type=str,
-        help="include the working directory disk usage in statistics (results "
-        "in a slower maximum sampling rate).",
+        help="include directory disk usage in statistics; can be specified multiple times "
+        "(results in a slower maximum sampling rate).",
     )
 
     args = parser.parse_args()
@@ -139,6 +153,7 @@ def main():
         pid = int(args.process_id_or_command)
         print(f"Attaching to process {pid}")
         sprocess = None
+        command = None
     except Exception:
         import subprocess
 
@@ -159,10 +174,26 @@ def main():
         include_dir=args.include_dir,
         include_cache=args.include_cache,
         use_timestamp=args.use_timestamp,
+        command=command,
     )
 
     if sprocess is not None:
         sprocess.kill()
+
+
+def _normalize_dirs(include_dir: str | Path | Sequence[str | Path] | None) -> list[str]:
+    if include_dir is None:
+        return []
+    if isinstance(include_dir, (str, Path)):
+        return [str(include_dir)]
+    return [str(d) for d in include_dir]
+
+
+def _get_dir_size_bytes(path: str) -> int:
+    try:
+        return sum(file.stat().st_size for file in Path(path).rglob("*") if file.is_file())
+    except (FileNotFoundError, OSError):
+        return 0
 
 
 def monitor(
@@ -177,11 +208,18 @@ def monitor(
     include_dir=None,
     include_cache=None,
     use_timestamp=False,
+    command=None,
 ):
 
     global children
     children = []  # Reset at start of monitoring
 
+    if log_format not in ("plain", "csv", "jsonl"):
+        raise ValueError(
+            f"Unknown log format: '{log_format}', should be 'plain', 'csv', or 'jsonl'"
+        )
+
+    dirs = _normalize_dirs(include_dir)
     pr = psutil.Process(pid)
 
     # Record start time
@@ -192,52 +230,47 @@ def monitor(
         f = sys.stdout
         logfile = "<stdout>"
     elif logfile is not None:
-        f = open(logfile, "w")
+        f = open(logfile, "w", encoding="utf-8")
 
     if logfile:
-        if log_format == "plain":
-            time_label, time_width = ("Timestamp", 19) if use_timestamp else ("Elapsed time", 12)
+        if log_format in ("plain", "csv"):
             f.write(
-                "# {:{}} {:6s} {:12s} {:12s} {:12s} {:12s}".format(
-                    time_label.center(time_width),
-                    time_width,
-                    "NProc".center(6),
-                    "CPU (%)".center(12),
-                    "Real (MB)".center(12),
-                    "Virtual (MB)".center(12),
-                    "Swap (MB)".center(12),
+                format_header(
+                    log_format,
+                    use_timestamp=use_timestamp,
+                    include_io=include_io,
+                    include_dir=bool(dirs),
+                    include_cache=bool(include_cache),
                 )
+                + "\n"
             )
-            if include_io:
-                f.write(
-                    " {:12s} {:12s} {:12s} {:12s}".format(
-                        "Read count".center(12),
-                        "Write count".center(12),
-                        "Read (MB)".center(12),
-                        "Write (MB)".center(12),
-                    )
-                )
-            if include_dir:
-                f.write(" {:12s}".format("Dir size (MB)".center(12)))
-            if include_cache:
-                # RSS of memory-mapped files is part of real memory used by the process
-                f.write(" {:12s}".format("MMap_RSS (MB)".center(12)))
-                f.write(" {:12s}".format("Sys_Cache (GB)".center(12)))
-        elif log_format == "csv":
-            time_col = "timestamp" if use_timestamp else "elapsed_time"
-            f.write(f"{time_col},nproc,cpu,mem_real,mem_virtual,mem_swap")
-            if include_io:
-                f.write(",read_count,write_count,read_mb,write_mb")
-            if include_dir:
-                f.write(",dir_size_mb")
-            if include_cache:
-                f.write(",mmap_rss_mb")
-                f.write(",cache_size_gb")
-        else:
-            raise ValueError(
-                f"Unknown log format: '{log_format}', should be either 'plain' or 'csv'"
-            )
-        f.write("\n")
+        elif log_format == "jsonl":
+            if command is None:
+                try:
+                    cmdline = pr.cmdline()
+                    command = " ".join(cmdline) if cmdline else None
+                except (psutil.AccessDenied, psutil.NoSuchProcess):
+                    command = None
+            meta_record = {
+                "type": "meta",
+                "schema_version": 1,
+                "psrecord_version": __version__,
+                "pid": pid,
+                "command": command,
+                "started_at": datetime.fromtimestamp(start_time, tz=timezone.utc).isoformat(),
+                "platform": sys.platform,
+                "hostname": socket.gethostname(),
+                "cpu_count": os.cpu_count(),
+                "total_mem_bytes": psutil.virtual_memory().total,
+                "interval_s": interval,
+                "duration_s": duration,
+                "include_children": bool(include_children),
+                "include_io": bool(include_io),
+                "include_cache": bool(include_cache),
+                "include_dir": dirs,
+            }
+            f.write(json.dumps(meta_record, separators=(",", ":")) + "\n")
+            f.flush()
 
     log = {}
     log["times"] = []
@@ -288,9 +321,9 @@ def monitor(
                         current_mem = pr.memory_info()
                 except Exception:
                     break
-                current_mem_real = current_mem.rss / 1024. ** 2
-                current_mem_virtual = current_mem.vms / 1024. ** 2
-                current_mem_swap = getattr(current_mem, 'swap', 0) / 1024. ** 2
+                current_mem_real_bytes = current_mem.rss
+                current_mem_virtual_bytes = current_mem.vms
+                current_mem_swap_bytes = getattr(current_mem, "swap", 0)
                 if include_cache:
                     try:
                         # Sum up the RSS for all memory-mapped files
@@ -306,23 +339,25 @@ def monitor(
                     write_bytes = counters.write_bytes
 
                 n_proc = 1
+                children_details = []
 
                 # Get information for children
                 if include_children:
                     for child in all_children(pr):
                         with child.oneshot():
                             try:
-                                current_cpu += child.cpu_percent()
+                                child_cpu = child.cpu_percent()
+                                current_cpu += child_cpu
                                 if sys.platform == "linux":
                                     current_mem = child.memory_full_info()
                                 else:
                                     current_mem = child.memory_info()
-                                current_mem_real += current_mem.rss / 1024. ** 2
-                                current_mem_virtual += current_mem.vms / 1024. ** 2
+                                current_mem_real_bytes += current_mem.rss
+                                current_mem_virtual_bytes += current_mem.vms
                                 # macOS uses a compressed memory system and unified paging,
                                 # so per-process swap is not easy to get
                                 # on macOS, current.swap doesn't exist
-                                current_mem_swap += getattr(current_mem, 'swap', 0) / 1024. ** 2
+                                current_mem_swap_bytes += getattr(current_mem, "swap", 0)
                                 if include_cache:
                                     current_mmap_rss += get_unique_path_mmap_rss(child)
                                 if include_io:
@@ -331,65 +366,97 @@ def monitor(
                                     write_count += counters.write_count
                                     read_bytes += counters.read_bytes
                                     write_bytes += counters.write_bytes
+                                if log_format == "jsonl":
+                                    children_details.append(
+                                        {
+                                            "pid": child.pid,
+                                            "name": child.name(),
+                                            "cpu_pct": child_cpu,
+                                            "rss_bytes": current_mem.rss,
+                                        }
+                                    )
                                 n_proc += 1
                             except (psutil.NoSuchProcess, psutil.AccessDenied):
                                 continue
 
-            if include_dir:
-                try:
-                    # If the directory content is actively changing, the filescan and size calculation might fail.
-                    current_dir = (
-                        sum(
-                            file.stat().st_size
-                            for file in Path(include_dir).rglob("*")
-                            if file.is_file()
-                        )
-                        / 1024**2
-                    )
-                except (FileNotFoundError, OSError):
-                    current_dir = 0.0
+            current_mem_real = current_mem_real_bytes / BYTES_PER_MIB
+            current_mem_virtual = current_mem_virtual_bytes / BYTES_PER_MIB
+            current_mem_swap = current_mem_swap_bytes / BYTES_PER_MIB
+
+            dir_sizes_bytes = {d: _get_dir_size_bytes(d) for d in dirs} if dirs else {}
+            current_dir = sum(dir_sizes_bytes.values()) / BYTES_PER_MIB
 
             if include_cache:
                 try:
                     vm = psutil.virtual_memory()
                     # System view of page cached memory
-                    current_cache = (vm.cached) / 1024.**3
+                    current_cache_bytes = getattr(vm, "cached", 0)
                 except (FileNotFoundError, OSError):
-                    current_cache = 0.0
-
-            if use_timestamp:
-                time_str = time_stamp
+                    current_cache_bytes = 0
+                current_cache = current_cache_bytes / BYTES_PER_GIB
             else:
-                time_str = f"{elapsed_time:12.3f}"
+                current_cache_bytes = 0
+                current_cache = 0.0
 
             if logfile:
-                if log_format == "plain":
-                    f.write(
-                        f"{time_str} {n_proc:6d} {current_cpu:12.3f}"
-                        f" {current_mem_real:12.3f} {current_mem_virtual:12.3f}"
-                        f" {current_mem_swap:12.3f}"
-                    )
-                    if include_io:
-                        f.write(
-                            f" {read_count:12d} {write_count:12d}"
-                            f" {read_bytes/1024**2:12.3f} {write_bytes/1024**2:12.3f}"
-                        )
-                    if include_dir:
-                        f.write(f" {current_dir:12.3f}")
-                    if include_cache:
-                        f.write(f" {current_mmap_rss:12.3f} {current_cache:12.3f}")
+                if log_format in ("plain", "csv"):
+                    if use_timestamp:
+                        time_str = time_stamp
+                    elif log_format == "plain":
+                        time_str = f"{elapsed_time:12.3f}"
+                    else:
+                        time_str = f"{elapsed_time}"
 
-                elif log_format == "csv":
-                    f.write(
-                        f"{time_str},{n_proc},{current_cpu},{current_mem_real},{current_mem_virtual},{current_mem_swap}"
+                    row = format_row(
+                        log_format,
+                        time_str=time_str,
+                        n_proc=n_proc,
+                        cpu_pct=current_cpu,
+                        mem_real_mb=current_mem_real,
+                        mem_virtual_mb=current_mem_virtual,
+                        mem_swap_mb=current_mem_swap,
+                        include_io=include_io,
+                        read_count=read_count if include_io else 0,
+                        write_count=write_count if include_io else 0,
+                        read_mb=(read_bytes / BYTES_PER_MIB) if include_io else 0.0,
+                        write_mb=(write_bytes / BYTES_PER_MIB) if include_io else 0.0,
+                        include_dir=bool(dirs),
+                        dir_size_mb=current_dir,
+                        include_cache=bool(include_cache),
+                        mmap_rss_mb=current_mmap_rss if include_cache else 0.0,
+                        cache_size_gb=current_cache,
                     )
-                    if include_io:
-                        f.write(f",{read_count},{write_count},{read_bytes/1024**2},{write_bytes/1024**2}")
-                    if include_dir:
-                        f.write(f",{current_dir}")
+                    f.write(row + "\n")
+                elif log_format == "jsonl":
+                    mem_obj: dict[str, int] = {
+                        "rss_bytes": current_mem_real_bytes,
+                        "vms_bytes": current_mem_virtual_bytes,
+                        "swap_bytes": current_mem_swap_bytes,
+                    }
                     if include_cache:
-                        f.write(f",{current_mmap_rss},{current_cache}")
-                f.write("\n")
+                        mem_obj["mmap_rss_bytes"] = int(round(current_mmap_rss * BYTES_PER_MIB))
+                    sample_record: dict[str, object] = {
+                        "type": "sample",
+                        "ts": datetime.fromtimestamp(current_time, tz=timezone.utc).isoformat(),
+                        "elapsed_s": elapsed_time,
+                        "nproc": n_proc,
+                        "cpu_pct": current_cpu,
+                        "mem": mem_obj,
+                    }
+                    if include_io:
+                        sample_record["io"] = {
+                            "read_count": read_count,
+                            "write_count": write_count,
+                            "read_bytes": read_bytes,
+                            "write_bytes": write_bytes,
+                        }
+                    if dirs:
+                        sample_record["dirs"] = dir_sizes_bytes
+                    if include_cache:
+                        sample_record["sys"] = {"page_cache_bytes": current_cache_bytes}
+                    if include_children:
+                        sample_record["children"] = children_details
+                    f.write(json.dumps(sample_record, separators=(",", ":")) + "\n")
                 f.flush()
 
             if interval is not None:
@@ -409,39 +476,10 @@ def monitor(
 
     except KeyboardInterrupt:  # pragma: no cover
         pass
-
-    # close the logfile, if it's not stdout
-    if logfile and logfile != "<stdout>":
-        f.close()
+    finally:
+        # close the logfile, if it's not stdout
+        if logfile and logfile != "<stdout>" and f is not None:
+            f.close()
 
     if plot:
-
-        if not log["times"]:
-            print("Warning: No data points were recorded. Skipping plot generation.")
-            return
-
-        # Use non-interactive backend, to enable operation on headless machines
-        # We import matplotlib here so that the module can be imported even if
-        # matplotlib is not present and the plotting option is unset
-        import matplotlib.pyplot as plt
-
-        with plt.rc_context({"backend": "Agg"}):
-            fig = plt.figure()
-            ax = fig.add_subplot(1, 1, 1)
-
-            ax.plot(log["times"], log["cpu"], "-", lw=1, color="r")
-
-            ax.set_ylabel("CPU (%)", color="r")
-            ax.set_xlabel("time (s)")
-            ax.set_ylim(0.0, max(log["cpu"]) * 1.2)
-
-            ax2 = ax.twinx()
-
-            ax2.plot(log["times"], log["mem_real"], "-", lw=1, color="b")
-            ax2.set_ylim(0.0, max(log["mem_real"]) * 1.2)
-
-            ax2.set_ylabel("Real Memory (MB)", color="b")
-
-            ax.grid()
-
-            fig.savefig(plot)
+        save_plot(log, plot)
