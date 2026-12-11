@@ -21,7 +21,6 @@ jobs:
     uses: OpenAstronomy/github-actions-workflows/.github/workflows/tox.yml@v1
     with:
       envs: |
-        - linux: py39-test-psutil56
         - linux: py310-test-psutil57
         - linux: py312-test-psutil61
         - linux: py312-test-alldeps
@@ -39,7 +38,6 @@ jobs:
         - macos: py312-test-alldeps
         - macos: py314-test
 
-        - windows: py39-test-psutil56
         - windows: py310-test-psutil57
         - windows: py312-test-psutil61
         - windows: py312-test-alldeps
