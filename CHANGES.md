@@ -1,3 +1,35 @@
+# Changelog (`psrecord-io`)
+
+Forked from [`astrofrog/psrecord`](https://github.com/astrofrog/psrecord) (originally created by Thomas P. Robitaille) at `v1.4` (2024-04-26).
+Starting after `v1.5.0`, `psrecord-io` uses CalVer tags (`vYYYY.MM.MICRO`, e.g. `v2026.12.0`) to avoid version-number collisions with upstream `psrecord`.
+
+## Unreleased
+
+### What's Changed
+
+* Add `--log-format jsonl` with run metadata, raw byte units, per-directory sizes, and per-child process details.
+* Support specifying `--include-dir` multiple times.
+* Add `psrecord convert` subcommand to convert `.jsonl` recordings to `csv`, `plain`, or `--plot`.
+* Add `--use-timestamp` option for UTC timestamp logging and include `NProc` in `plain` log output (#4).
+* Drop Python 3.9 from CI and tox environments (#4).
+* Add Linux-ARM64 (`ubuntu-24.04-arm`) to the CI test matrix (#3).
+
+## v1.5.0
+
+### What's Changed
+
+* Package published as `psrecord-io` (forked from `astrofrog/psrecord` v1.4).
+* Use `psutil.Process.oneshot()` to reduce per-sample syscall overhead (#1).
+* Add process swap memory (`Swap (MB)` / `mem_swap`) to recordings (#1).
+* Add `--include-dir` to record directory disk usage (#1).
+* Add `--include-cache` to record memory-mapped file RSS (`MMap_RSS (MB)`) and system page cache (`Sys_Cache (GB)`) (#1).
+* Report I/O transfer volume in MB (`read_mb`, `write_mb`) and retain counters for exited child processes (#1).
+* Require Python 3.10+ and `psutil >= 5.6`.
+
+---
+
+# Upstream History (`astrofrog/psrecord` through v1.4)
+
 ## v1.4 - 2024-04-26
 
 ### What's Changed

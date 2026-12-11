@@ -1,4 +1,5 @@
 import csv
+import json
 from datetime import datetime
 import os
 import subprocess
@@ -118,6 +119,105 @@ class TestMonitor:
         assert len(rows) > 1
         assert rows[0][0] == "timestamp"
         datetime.strptime(rows[1][0], "%Y-%m-%dT%H:%M:%S")
+
+    def test_logfile_jsonl_and_multi_dir(self, tmpdir):
+        dir1 = tmpdir.mkdir("d1")
+        dir2 = tmpdir.mkdir("d2")
+        dir1.join("a.bin").write_binary(b"x" * 1024)
+        dir2.join("b.bin").write_binary(b"y" * 2048)
+
+        filename = tmpdir.join("test_logfile.jsonl").strpath
+        monitor(
+            os.getpid(),
+            logfile=filename,
+            duration=1,
+            interval=0.2,
+            log_format="jsonl",
+            include_children=True,
+            include_dir=[dir1.strpath, dir2.strpath],
+        )
+        with open(filename, encoding="utf-8") as f:
+            records = [json.loads(line) for line in f if line.strip()]
+
+        assert len(records) >= 2
+        meta = records[0]
+        assert meta["type"] == "meta"
+        assert meta["schema_version"] == 1
+        assert meta["pid"] == os.getpid()
+        assert meta["include_dir"] == [dir1.strpath, dir2.strpath]
+
+        sample = records[1]
+        assert sample["type"] == "sample"
+        assert "ts" in sample and "elapsed_s" in sample
+        assert sample["mem"]["rss_bytes"] > 0
+        assert sample["dirs"] == {dir1.strpath: 1024, dir2.strpath: 2048}
+        assert isinstance(sample["children"], list)
+
+    def test_cli_multi_include_dir(self, tmpdir):
+        dir1 = tmpdir.mkdir("cli_d1")
+        dir2 = tmpdir.mkdir("cli_d2")
+        dir1.join("a.txt").write("hello")
+        dir2.join("b.txt").write("world!")
+
+        filename = tmpdir.join("cli_multi.jsonl").strpath
+        sys.argv = [
+            "psrecord",
+            "--duration=1",
+            "--interval=0.2",
+            "--log-format=jsonl",
+            f"--include-dir={dir1.strpath}",
+            f"--include-dir={dir2.strpath}",
+            f"--log={filename}",
+            str(os.getpid()),
+        ]
+        main()
+        with open(filename, encoding="utf-8") as f:
+            meta = json.loads(f.readline())
+        assert meta["include_dir"] == [dir1.strpath, dir2.strpath]
+
+    def test_convert_jsonl_cli(self, tmpdir):
+        jsonl_path = tmpdir.join("run.jsonl").strpath
+        dir_a = tmpdir.mkdir("conv_d1")
+        dir_a.join("f.bin").write_binary(b"z" * (1024 * 1024))
+        monitor(
+            self.p.pid,
+            logfile=jsonl_path,
+            duration=1,
+            interval=0.2,
+            log_format="jsonl",
+            include_dir=dir_a.strpath,
+        )
+        # Simulate a truncated trailing line from a hard kill
+        with open(jsonl_path, "a", encoding="utf-8") as f:
+            f.write('{"type":"sample","truncated":\n')
+
+        csv_out = tmpdir.join("out.csv").strpath
+        sys.argv = ["psrecord", "convert", jsonl_path, "-f", "csv", "--use-timestamp", "-o", csv_out]
+        main()
+        with open(csv_out, encoding="utf-8") as csvfile:
+            rows = list(csv.reader(csvfile))
+        assert len(rows) > 1
+        assert rows[0] == ["timestamp", "nproc", "cpu", "mem_real", "mem_virtual", "mem_swap", "dir_size_mb"]
+        datetime.strptime(rows[1][0], "%Y-%m-%dT%H:%M:%S")
+        assert float(rows[1][6]) == pytest.approx(1.0)
+
+        plain_out = tmpdir.join("out.txt").strpath
+        sys.argv = ["psrecord", "convert", jsonl_path, "-f", "plain", "-o", plain_out]
+        main()
+        with open(plain_out, encoding="utf-8") as f:
+            lines = f.readlines()
+        assert len(lines) > 1
+        assert "Elapsed time" in lines[0]
+        assert "Dir size (MB)" in lines[0]
+
+    def test_convert_jsonl_plot(self, tmpdir):
+        pytest.importorskip("matplotlib")
+        jsonl_path = tmpdir.join("run_plot.jsonl").strpath
+        monitor(self.p.pid, logfile=jsonl_path, duration=1, interval=0.2, log_format="jsonl")
+        plot_out = tmpdir.join("conv_plot.png").strpath
+        sys.argv = ["psrecord", "convert", jsonl_path, "--plot", plot_out]
+        main()
+        assert os.path.exists(plot_out)
 
     @pytest.mark.skipif(sys.platform == "darwin", reason="Functionality not supported on MacOS")
     def test_io(self, tmpdir):
