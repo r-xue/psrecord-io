@@ -106,6 +106,14 @@ def convert_jsonl(
         out_file = sys.stdout if output_path is None else open(output_path, "w", encoding="utf-8")
 
     log_plot: dict[str, list[float]] = {"times": [], "cpu": [], "mem_real": []}
+    if include_io:
+        log_plot["read_mb"] = []
+        log_plot["write_mb"] = []
+    if include_dir:
+        log_plot["dir_size_mb"] = []
+    if include_cache:
+        log_plot["mmap_rss_mb"] = []
+        log_plot["cache_size_gb"] = []
 
     try:
         if out_file is not None:
@@ -168,6 +176,14 @@ def convert_jsonl(
                 log_plot["times"].append(float(sample["elapsed_s"]))
                 log_plot["cpu"].append(cpu_pct)
                 log_plot["mem_real"].append(mem_real_mb)
+                if include_io:
+                    log_plot["read_mb"].append(read_mb)
+                    log_plot["write_mb"].append(write_mb)
+                if include_dir:
+                    log_plot["dir_size_mb"].append(dir_size_mb)
+                if include_cache:
+                    log_plot["mmap_rss_mb"].append(mmap_rss_mb)
+                    log_plot["cache_size_gb"].append(cache_size_gb)
     finally:
         if out_file is not None and output_path is not None:
             out_file.close()
@@ -218,3 +234,104 @@ def convert_main(argv: list[str] | None = None) -> None:
         use_timestamp=args.use_timestamp,
         plot=args.plot,
     )
+
+
+def summarize_jsonl(input_path: str) -> dict[str, Any]:
+    """Compute summary statistics from a psrecord JSONL recording."""
+    meta, samples = load_jsonl(input_path)
+    if not samples:
+        return {"samples": 0, "meta": meta}
+
+    cpu_vals = [float(s.get("cpu_pct", 0.0)) for s in samples]
+    rss_vals = [s.get("mem", {}).get("rss_bytes", 0) / BYTES_PER_MIB for s in samples]
+    vms_vals = [s.get("mem", {}).get("vms_bytes", 0) / BYTES_PER_MIB for s in samples]
+    swap_vals = [(s.get("mem", {}).get("swap_bytes") or 0) / BYTES_PER_MIB for s in samples]
+
+    summary: dict[str, Any] = {
+        "pid": meta.get("pid") if meta else None,
+        "command": meta.get("command") if meta else None,
+        "samples": len(samples),
+        "duration_s": float(samples[-1].get("elapsed_s", 0.0)),
+        "max_nproc": max(int(s.get("nproc", 1)) for s in samples),
+        "cpu_avg_pct": sum(cpu_vals) / len(cpu_vals),
+        "cpu_peak_pct": max(cpu_vals),
+        "rss_peak_mb": max(rss_vals),
+        "vms_peak_mb": max(vms_vals),
+        "swap_peak_mb": max(swap_vals),
+    }
+
+    if "io" in samples[0]:
+        last_io = samples[-1].get("io", {})
+        summary["read_count"] = int(last_io.get("read_count", 0))
+        summary["write_count"] = int(last_io.get("write_count", 0))
+        summary["read_mb"] = last_io.get("read_bytes", 0) / BYTES_PER_MIB
+        summary["write_mb"] = last_io.get("write_bytes", 0) / BYTES_PER_MIB
+
+    if "dirs" in samples[0]:
+        dir_peaks: dict[str, float] = {}
+        for s in samples:
+            for d, size_b in s.get("dirs", {}).items():
+                size_mb = size_b / BYTES_PER_MIB
+                if d not in dir_peaks or size_mb > dir_peaks[d]:
+                    dir_peaks[d] = size_mb
+        summary["dir_peak_mb"] = dir_peaks
+
+    if "sys" in samples[0] or "mmap_rss_bytes" in samples[0].get("mem", {}):
+        summary["mmap_rss_peak_mb"] = max(
+            s.get("mem", {}).get("mmap_rss_bytes", 0) / BYTES_PER_MIB for s in samples
+        )
+        summary["cache_peak_gb"] = max(
+            s.get("sys", {}).get("page_cache_bytes", 0) / BYTES_PER_GIB for s in samples
+        )
+
+    return summary
+
+
+def summary_main(argv: list[str] | None = None) -> None:
+    """CLI entry point for `psrecord summary`."""
+    parser = argparse.ArgumentParser(
+        prog="psrecord summary",
+        description="Print summary statistics from a psrecord JSONL log",
+    )
+    parser.add_argument("input", type=str, help="path to the input JSONL file")
+    parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="output summary as JSON",
+    )
+    args = parser.parse_args(argv)
+
+    stats = summarize_jsonl(args.input)
+    if args.as_json:
+        print(json.dumps(stats, indent=2))
+        return
+
+    if stats["samples"] == 0:
+        print("No sample records found.")
+        return
+
+    if stats.get("command"):
+        print(f"Command     : {stats['command']}")
+    if stats.get("pid") is not None:
+        print(f"PID         : {stats['pid']}")
+    print(f"Samples     : {stats['samples']} ({stats['duration_s']:.2f} s)")
+    print(f"Max NProc   : {stats['max_nproc']}")
+    print(f"CPU (%)     : avg {stats['cpu_avg_pct']:.2f}, peak {stats['cpu_peak_pct']:.2f}")
+    print(
+        f"Memory (MB) : peak RSS {stats['rss_peak_mb']:.2f}, "
+        f"VMS {stats['vms_peak_mb']:.2f}, Swap {stats['swap_peak_mb']:.2f}"
+    )
+    if "read_mb" in stats:
+        print(
+            f"I/O         : read {stats['read_mb']:.2f} MB ({stats['read_count']} ops), "
+            f"write {stats['write_mb']:.2f} MB ({stats['write_count']} ops)"
+        )
+    if "dir_peak_mb" in stats:
+        for d, peak_mb in stats["dir_peak_mb"].items():
+            print(f"Dir Peak    : {d} = {peak_mb:.2f} MB")
+    if "mmap_rss_peak_mb" in stats:
+        print(
+            f"Cache       : peak MMap RSS {stats['mmap_rss_peak_mb']:.2f} MB, "
+            f"Sys Cache {stats['cache_peak_gb']:.2f} GB"
+        )

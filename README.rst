@@ -1,3 +1,7 @@
+===========
+psrecord-io
+===========
+
 .. note::
 
     ``psrecord-io`` is a fork of `astrofrog/psrecord
