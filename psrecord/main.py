@@ -42,6 +42,10 @@ from .output import BYTES_PER_GIB, BYTES_PER_MIB, format_header, format_row, sav
 
 children = []
 
+# Characters that mean a command has to be run through a shell rather than
+# being split into arguments and executed directly
+SHELL_CHARS = "|&;<>()$`\\\"'*?[]{}~#\n"
+
 
 def all_children(pr):
     global children
@@ -159,6 +163,8 @@ def main():
 
     args = parser.parse_args()
 
+    include_children = args.include_children
+
     # Attach to process
     try:
         pid = int(args.process_id_or_command)
@@ -166,11 +172,22 @@ def main():
         sprocess = None
         command = None
     except Exception:
+        import shlex
         import subprocess
 
         command = args.process_id_or_command
         print(f"Starting up command '{command}' and attaching to process")
-        sprocess = subprocess.Popen(command, shell=True)
+        if sys.platform == "win32":
+            sprocess = subprocess.Popen(command)
+        elif any(char in command for char in SHELL_CHARS):
+            # Running through a shell means the monitored process is the shell
+            # itself, so child processes must be included for meaningful stats.
+            sprocess = subprocess.Popen(command, shell=True)
+            if not include_children:
+                print("Command requires a shell, including child processes in statistics")
+                include_children = True
+        else:
+            sprocess = subprocess.Popen(shlex.split(command))
         pid = sprocess.pid
 
     monitor(
@@ -179,7 +196,7 @@ def main():
         plot=args.plot,
         duration=args.duration,
         interval=args.interval,
-        include_children=args.include_children,
+        include_children=include_children,
         include_io=args.include_io,
         log_format=args.log_format,
         include_dir=args.include_dir,
