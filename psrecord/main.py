@@ -188,11 +188,16 @@ def main():
     )
 
     if sprocess is not None:
-        rc = sprocess.poll()
-        if rc is None:
-            sprocess.kill()
-            sprocess.wait()
-        elif rc != 0:
+        if args.duration is None:
+            # Wait rather than poll(): psutil can detect exit before waitpid() reaps it (macOS)
+            rc = sprocess.wait()
+        else:
+            rc = sprocess.poll()
+            if rc is None:
+                sprocess.kill()
+                sprocess.wait()
+                rc = 0
+        if rc != 0:
             sys.exit(rc)
 
 
