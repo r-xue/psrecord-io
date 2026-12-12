@@ -267,7 +267,7 @@ class TestMonitor:
         assert "Dir Peak" in text_out
 
     def test_main_exit_code_propagation(self):
-        sys.argv = ["psrecord", f"{sys.executable} -c 'import sys; sys.exit(3)'"]
+        sys.argv = ["psrecord", f'"{sys.executable}" -c "import sys; sys.exit(3)"']
         with pytest.raises(SystemExit) as exc:
             main()
         assert exc.value.code == 3
