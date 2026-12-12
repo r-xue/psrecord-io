@@ -163,8 +163,11 @@ peaks) in plain text or JSON:
     psrecord summary run.jsonl
     psrecord summary run.jsonl --json
 
-When launching a command directly, ``psrecord`` propagates non-zero exit
-codes so it can wrap CI or benchmark steps without masking failures:
+When launching a command directly, ``psrecord`` executes it without an
+intermediate shell when possible (automatically enabling
+``--include-children`` when shell syntax is used) and propagates
+non-zero exit codes so it can wrap CI or benchmark steps without masking
+failures:
 
 ::
 

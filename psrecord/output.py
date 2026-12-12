@@ -213,5 +213,5 @@ def save_plot(log: dict[str, list[float]], plot: str) -> None:
 
         axes[-1, 0].set_xlabel("time (s)")
         fig.tight_layout()
-        fig.savefig(plot)
+        fig.savefig(plot, bbox_inches="tight")
         plt.close(fig)

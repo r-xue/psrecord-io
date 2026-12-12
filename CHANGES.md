@@ -10,6 +10,8 @@ Starting after `v1.5.0`, `psrecord-io` uses CalVer tags (`vYYYY.MM.MICRO`, e.g. 
 * Add `psrecord summary` subcommand (plain text and `--json`) for `.jsonl` logs.
 * Extend `--plot` (live and `psrecord convert`) with optional I/O, directory size, and cache subplots.
 * Propagate launched command exit codes in `psrecord "<command>"`.
+* Launch commands directly without an intermediate shell when possible, and automatically enable `--include-children` when shell syntax is required (ported from `astrofrog/psrecord#94`).
+* Pass `bbox_inches="tight"` when saving plots to prevent clipped right-axis labels (ported from `astrofrog/psrecord#81`).
 * Speed up directory sizing with `os.scandir()` and use `time.monotonic()` for `elapsed_s`.
 * Add top-level title in `README.rst` for PyPI RST rendering and update `pyproject.toml` to SPDX `BSD-2-Clause`.
 
