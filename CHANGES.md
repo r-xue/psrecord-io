@@ -3,13 +3,30 @@
 Forked from [`astrofrog/psrecord`](https://github.com/astrofrog/psrecord) (originally created by Thomas P. Robitaille) at `v1.4` (2024-04-26).
 Starting after `v1.5.0`, `psrecord-io` uses CalVer tags (`vYYYY.MM.MICRO`, e.g. `v2026.12.0`) to avoid version-number collisions with upstream `psrecord`.
 
-## Unreleased
+## v2026.12.2 - 2026-12-11
 
 ### What's Changed
 
-* Add `--log-format jsonl` with run metadata, raw byte units, per-directory sizes, and per-child process details.
-* Support specifying `--include-dir` multiple times.
-* Add `psrecord convert` subcommand to convert `.jsonl` recordings to `csv`, `plain`, or `--plot`.
+* Add `psrecord summary` subcommand (plain text and `--json`) for `.jsonl` logs.
+* Extend `--plot` (live and `psrecord convert`) with optional I/O, directory size, and cache subplots.
+* Propagate launched command exit codes in `psrecord "<command>"`.
+* Speed up directory sizing with `os.scandir()` and use `time.monotonic()` for `elapsed_s`.
+* Add top-level title in `README.rst` for PyPI RST rendering and update `pyproject.toml` to SPDX `BSD-2-Clause`.
+
+## v2026.12.1 - 2026-12-11
+
+### What's Changed
+
+* Switch CI publishing to PyPI OIDC Trusted Publishing and Node 24 actions (#6).
+* Clean up `README.rst` layout (#6).
+
+## v2026.12.0 - 2026-12-11
+
+### What's Changed
+
+* Add `--log-format jsonl` with run metadata, raw byte units, per-directory sizes, and per-child process details (#5).
+* Support specifying `--include-dir` multiple times (#5).
+* Add `psrecord convert` subcommand to convert `.jsonl` recordings to `csv`, `plain`, or `--plot` (#5).
 * Add `--use-timestamp` option for UTC timestamp logging and include `NProc` in `plain` log output (#4).
 * Drop Python 3.9 from CI and tox environments (#4).
 * Add Linux-ARM64 (`ubuntu-24.04-arm`) to the CI test matrix (#3).

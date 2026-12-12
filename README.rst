@@ -31,8 +31,10 @@ Relative to upstream ``psrecord`` v1.4, ``psrecord-io`` adds:
 - Process swap usage, MMap RSS / OS PageCache (``--include-cache``),
   and multi-directory disk usage (``--include-dir``)
 - ``NProc`` in plain-text logs and UTC timestamps (``--use-timestamp``)
-- Structured ``--log-format jsonl`` output with run metadata and
-  ``psrecord convert`` for post-run conversion to CSV, plain text, or plots
+- Structured ``--log-format jsonl`` output with run metadata,
+  ``psrecord convert`` (CSV, plain text, multi-panel plots), and
+  ``psrecord summary`` (text or ``--json``)
+- Launched command exit-code propagation for CI and benchmark wrappers
 - CalVer release tags (``vYYYY.MM.MICRO``) after ``v1.5.0`` to avoid
   version collisions with upstream ``psrecord``
 
@@ -140,13 +142,34 @@ or include I/O, cache, and one or more watched directories:
 Converting JSONL logs
 ---------------------
 
-Convert a ``jsonl`` recording to ``csv``, ``plain``, or a PNG plot:
+Convert a ``jsonl`` recording to ``csv``, ``plain``, or a PNG plot
+(automatically including extra subplots when I/O, directory size, or
+cache metrics are present):
 
 ::
 
     psrecord convert run.jsonl -f csv -o run.csv
     psrecord convert run.jsonl -f plain --use-timestamp
     psrecord convert run.jsonl --plot run.png
+
+Summarizing JSONL logs and wrapping commands
+--------------------------------------------
+
+Print a compact summary (duration, peak memory, CPU, I/O, and directory
+peaks) in plain text or JSON:
+
+::
+
+    psrecord summary run.jsonl
+    psrecord summary run.jsonl --json
+
+When launching a command directly, ``psrecord`` propagates non-zero exit
+codes so it can wrap CI or benchmark steps without masking failures:
+
+::
+
+    psrecord "python train.py" --log run.jsonl --log-format jsonl --include-io
+    psrecord summary run.jsonl
 
 Running tests
 =============
