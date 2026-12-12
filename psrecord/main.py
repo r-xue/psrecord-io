@@ -76,7 +76,8 @@ def get_unique_path_mmap_rss(proc):
 
         total_rss_mib = sum(unique_mappings.values()) / (1024**2)
         return total_rss_mib
-    except (psutil.AccessDenied, psutil.NoSuchProcess):
+    except (psutil.AccessDenied, psutil.NoSuchProcess, AttributeError):
+        # memory_maps() is unavailable on some platforms (e.g. macOS)
         return 0.0
 
 

@@ -275,3 +275,10 @@ class TestMonitor:
     @pytest.mark.skipif(sys.platform == "darwin", reason="Functionality not supported on MacOS")
     def test_io(self, tmpdir):
         monitor(os.getpid(), duration=3, include_io=True)
+
+
+def test_get_unique_path_mmap_rss_unsupported():
+    from psrecord.main import get_unique_path_mmap_rss
+
+    # Simulate platforms without psutil.Process.memory_maps (e.g. macOS)
+    assert get_unique_path_mmap_rss(object()) == 0.0
