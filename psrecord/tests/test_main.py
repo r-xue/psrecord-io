@@ -95,7 +95,7 @@ class TestMonitor:
         assert os.path.exists(filename)
 
     def test_main(self):
-        sys.argv = ["psrecord", "--duration=3", "'sleep 10'"]
+        sys.argv = ["psrecord", "--duration=3", "sleep 10"]
         main()
 
     def test_main_by_id(self):
@@ -219,6 +219,66 @@ class TestMonitor:
         main()
         assert os.path.exists(plot_out)
 
+    def test_convert_jsonl_multipanel_plot(self, tmpdir):
+        pytest.importorskip("matplotlib")
+        d = tmpdir.mkdir("plot_dir")
+        d.join("data.bin").write_binary(b"d" * 4096)
+        jsonl_path = tmpdir.join("run_multi_plot.jsonl").strpath
+        kwargs = {
+            "logfile": jsonl_path,
+            "duration": 1,
+            "interval": 0.2,
+            "log_format": "jsonl",
+            "include_dir": d.strpath,
+            "include_cache": True,
+        }
+        if sys.platform != "darwin":
+            kwargs["include_io"] = True
+        monitor(self.p.pid, **kwargs)
+        plot_out = tmpdir.join("conv_multi_plot.png").strpath
+        sys.argv = ["psrecord", "convert", jsonl_path, "--plot", plot_out]
+        main()
+        assert os.path.exists(plot_out)
+
+    def test_summary_jsonl_cli(self, tmpdir, capsys):
+        d = tmpdir.mkdir("sum_dir")
+        d.join("a.bin").write_binary(b"x" * (512 * 1024))
+        jsonl_path = tmpdir.join("sum.jsonl").strpath
+        monitor(
+            self.p.pid,
+            logfile=jsonl_path,
+            duration=1,
+            interval=0.2,
+            log_format="jsonl",
+            include_dir=d.strpath,
+        )
+        sys.argv = ["psrecord", "summary", jsonl_path, "--json"]
+        main()
+        out = capsys.readouterr().out
+        stats = json.loads(out)
+        assert stats["samples"] > 0
+        assert stats["pid"] == self.p.pid
+        assert stats["dir_peak_mb"][d.strpath] == pytest.approx(0.5)
+
+        sys.argv = ["psrecord", "summary", jsonl_path]
+        main()
+        text_out = capsys.readouterr().out
+        assert "Samples" in text_out
+        assert "Dir Peak" in text_out
+
+    def test_main_exit_code_propagation(self):
+        sys.argv = ["psrecord", f'"{sys.executable}" -c "import sys; sys.exit(3)"']
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 3
+
     @pytest.mark.skipif(sys.platform == "darwin", reason="Functionality not supported on MacOS")
     def test_io(self, tmpdir):
         monitor(os.getpid(), duration=3, include_io=True)
+
+
+def test_get_unique_path_mmap_rss_unsupported():
+    from psrecord.main import get_unique_path_mmap_rss
+
+    # Simulate platforms without psutil.Process.memory_maps (e.g. macOS)
+    assert get_unique_path_mmap_rss(object()) == 0.0

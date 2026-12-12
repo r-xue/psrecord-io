@@ -25,5 +25,4 @@
 
 from .main import main
 
-__version__ = "1.3.dev0"
 main()

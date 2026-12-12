@@ -37,7 +37,7 @@ from pathlib import Path
 import psutil
 
 from ._version import __version__
-from .convert import convert_main
+from .convert import convert_main, summary_main
 from .output import BYTES_PER_GIB, BYTES_PER_MIB, format_header, format_row, save_plot
 
 children = []
@@ -76,16 +76,27 @@ def get_unique_path_mmap_rss(proc):
 
         total_rss_mib = sum(unique_mappings.values()) / (1024**2)
         return total_rss_mib
-    except (psutil.AccessDenied, psutil.NoSuchProcess):
+    except (psutil.AccessDenied, psutil.NoSuchProcess, AttributeError):
+        # memory_maps() is unavailable on some platforms (e.g. macOS)
         return 0.0
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] == "convert":
-        convert_main(sys.argv[2:])
-        return
+    if len(sys.argv) > 1:
+        if sys.argv[1] == "convert":
+            convert_main(sys.argv[2:])
+            return
+        if sys.argv[1] == "summary":
+            summary_main(sys.argv[2:])
+            return
 
-    parser = argparse.ArgumentParser(description="Record CPU and memory usage for a process")
+    parser = argparse.ArgumentParser(
+        description="Record CPU and memory usage for a process",
+        epilog="Subcommands:\n"
+        "  psrecord convert <input.jsonl>   Convert JSONL logs to CSV, plain text, or a plot\n"
+        "  psrecord summary <input.jsonl>   Print summary statistics from a JSONL log",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
 
     parser.add_argument("process_id_or_command", type=str, help="the process id or command.")
 
@@ -178,7 +189,17 @@ def main():
     )
 
     if sprocess is not None:
-        sprocess.kill()
+        if args.duration is None:
+            # Wait rather than poll(): psutil can detect exit before waitpid() reaps it (macOS)
+            rc = sprocess.wait()
+        else:
+            rc = sprocess.poll()
+            if rc is None:
+                sprocess.kill()
+                sprocess.wait()
+                rc = 0
+        if rc != 0:
+            sys.exit(rc)
 
 
 def _normalize_dirs(include_dir: str | Path | Sequence[str | Path] | None) -> list[str]:
@@ -190,10 +211,23 @@ def _normalize_dirs(include_dir: str | Path | Sequence[str | Path] | None) -> li
 
 
 def _get_dir_size_bytes(path: str) -> int:
-    try:
-        return sum(file.stat().st_size for file in Path(path).rglob("*") if file.is_file())
-    except (FileNotFoundError, OSError):
-        return 0
+    total = 0
+    stack = [path]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except (FileNotFoundError, OSError):
+                        continue
+        except (FileNotFoundError, OSError):
+            continue
+    return total
 
 
 def monitor(
@@ -224,6 +258,7 @@ def monitor(
 
     # Record start time
     start_time = time.time()
+    start_mono = time.monotonic()
 
     f = None
     if logfile is None and plot is None:
@@ -283,6 +318,13 @@ def monitor(
         log["write_count"] = []
         log["read_bytes"] = []
         log["write_bytes"] = []
+        log["read_mb"] = []
+        log["write_mb"] = []
+    if dirs:
+        log["dir_size_mb"] = []
+    if include_cache:
+        log["mmap_rss_mb"] = []
+        log["cache_size_gb"] = []
 
     try:
         # Start main event loop
@@ -292,7 +334,7 @@ def monitor(
 
                 # Find current time
                 current_time = time.time()
-                elapsed_time = current_time - start_time
+                elapsed_time = time.monotonic() - start_mono
                 if use_timestamp:
                     time_stamp = datetime.fromtimestamp(current_time, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
@@ -473,6 +515,13 @@ def monitor(
                     log["write_count"].append(write_count)
                     log["read_bytes"].append(read_bytes)
                     log["write_bytes"].append(write_bytes)
+                    log["read_mb"].append(read_bytes / BYTES_PER_MIB)
+                    log["write_mb"].append(write_bytes / BYTES_PER_MIB)
+                if dirs:
+                    log["dir_size_mb"].append(current_dir)
+                if include_cache:
+                    log["mmap_rss_mb"].append(current_mmap_rss)
+                    log["cache_size_gb"].append(current_cache)
 
     except KeyboardInterrupt:  # pragma: no cover
         pass
